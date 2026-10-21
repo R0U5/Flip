@@ -1,0 +1,12 @@
+# Real credentials/config — only config.example.json is tracked
+config.json
+token_cache.json
+
+# Runtime output
+harvest_log.csv
+*.log
+
+__pycache__/
+*.pyc
+
+*.bak
