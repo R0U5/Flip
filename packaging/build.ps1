@@ -16,9 +16,14 @@ $DistDir = Join-Path $PackagingDir "dist"
 $AssetsDir = Join-Path $PackagingDir "assets"
 $BuildDir = Join-Path $PackagingDir "build"
 
-if (-not $Version) {
-    $proj = Get-Content (Join-Path $PackagingDir "project.json") -Raw | ConvertFrom-Json
-    $Version = $proj.version
+$proj = Get-Content (Join-Path $PackagingDir "project.json") -Raw | ConvertFrom-Json
+if (-not $Version) { $Version = $proj.version }
+$AppName = $proj.name
+$Accent = $proj.accent
+$IconSource = $proj.icon_source
+if (-not $IconSource) { $IconSource = $proj.icon }
+if ($IconSource -and -not [System.IO.Path]::IsPathRooted($IconSource)) {
+    $IconSource = Join-Path $RepoRoot $IconSource
 }
 
 Write-Host "=== Flip build v$Version ==="
@@ -35,7 +40,7 @@ New-Item -ItemType Directory -Force -Path $AssetsDir | Out-Null
 
 # 1. branded assets
 Write-Host "[1/6] assets..."
-python (Join-Path $PackagingDir "make_assets.py") --app-name "Flip" --accent-color "#F59A23" --output-dir $AssetsDir
+python (Join-Path $PackagingDir "make_assets.py") --app-name $AppName --accent-color $Accent --icon $IconSource --output-dir $AssetsDir
 if ($LASTEXITCODE -ne 0) { Write-Error "make_assets.py failed"; exit 1 }
 
 # 2. PyInstaller payload (onedir)
@@ -66,13 +71,16 @@ if (-not (Test-Path (Join-Path $DistDir "app\FlipApp.exe"))) {
 Write-Host "[3/6] Go launcher..."
 go build -ldflags "-s -w" -o (Join-Path $DistDir "Flip.exe") (Join-Path $PackagingDir "launcher.go")
 if ($LASTEXITCODE -ne 0) { Write-Error "Go launcher build failed"; exit 1 }
+Write-Host "[3/6] launcher selftest..."
+& (Join-Path $DistDir "Flip.exe") --selftest
+if ($LASTEXITCODE -ne 0) { Write-Error "launcher --selftest failed"; exit 1 }
 
 # 4. version.json + example config
 Write-Host "[4/6] version.json..."
 $vj = @{
-    app     = "Flip"
+    app     = $AppName
     version = $Version
-    repo    = "https://github.com/R0U5/Flip"
+    repo    = $proj.repo
     built   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 } | ConvertTo-Json
 [System.IO.File]::WriteAllText((Join-Path $DistDir "version.json"), $vj, (New-Object System.Text.UTF8Encoding $false))
@@ -92,7 +100,7 @@ if (-not $SkipInstaller) {
     $issPath = Join-Path $PackagingDir "installer.iss"
     $issText = Get-Content $issPath -Raw
     $issText = [regex]::Replace($issText, '#define MyAppVersion "[^"]*"', '#define MyAppVersion "' + $Version + '"')
-    $issText = [regex]::Replace($issText, 'OutputBaseFilename=[^\r\n]*', 'OutputBaseFilename=Flip-Setup-' + $Version)
+    $issText = [regex]::Replace($issText, 'OutputBaseFilename=[^\r\n]*', 'OutputBaseFilename=' + $AppName + '-Setup-' + $Version)
     $genIss = Join-Path $PackagingDir "installer.generated.iss"
     [System.IO.File]::WriteAllText($genIss, $issText, (New-Object System.Text.UTF8Encoding $false))
     Push-Location $PackagingDir
@@ -103,7 +111,7 @@ if (-not $SkipInstaller) {
         Pop-Location
         Remove-Item $genIss -ErrorAction SilentlyContinue
     }
-    $setup = Join-Path $PackagingDir ("Output\Flip-Setup-" + $Version + ".exe")
+    $setup = Join-Path $PackagingDir ("Output\" + $AppName + "-Setup-" + $Version + ".exe")
     if (-not (Test-Path $setup)) { Write-Error "Installer not produced: $setup"; exit 1 }
     Write-Host "installer: $setup"
 }

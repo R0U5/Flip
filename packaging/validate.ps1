@@ -43,6 +43,9 @@ if (Test-Path $issPath) {
     Check "upgrade in place (CloseApplications + restartreplace flag)" (($iss -match 'CloseApplications=yes') -and ($iss -match 'restartreplace'))
     Check "silent install supported (SetupLogging)" ($iss -match 'SetupLogging=yes')
     Check "signing hook present (SignTool, off by default)" ($iss -match 'SignTool=')
+    Check "no per-machine privilege override" ($iss -notmatch 'PrivilegesRequiredOverridesAllowed')
+    Check "upgrade uses previous app dir" ($iss -match 'UsePreviousAppDir=yes')
+    Check "setup icon branded" ($iss -match 'SetupIconFile=')
     Check "uninstall removes app files" ($iss -match '\[UninstallDelete\]')
     $ud = ""
     if ($iss -match '(?s)\[UninstallDelete\](.*?)(\r?\n\[|$)') { $ud = $Matches[1] }
@@ -95,6 +98,17 @@ if (Test-Path $wf) {
     $unpinned = $uses | Where-Object { $_ -notmatch '@[0-9a-f]{40}$' }
     Check "all actions pinned to 40-hex SHA" ($unpinned.Count -eq 0) ($unpinned -join ", ")
     Check "minimal permissions block" ($w -match 'permissions:')
+}
+
+# ---------- build gate ----------
+$build = Join-Path $PackagingDir "build.ps1"
+Check "build.ps1 exists" (Test-Path $build)
+if (Test-Path $build) {
+    $b = Get-Content $build -Raw
+    Check "build.ps1 runs launcher --selftest" ($b -match '--selftest')
+    Check "build.ps1 runs validate.ps1" ($b -match 'validate\.ps1')
+    Check "build.ps1 reads project.json" ($b -match 'project\.json')
+    Check "build.ps1 passes icon to make_assets" ($b -match '--icon')
 }
 
 # ---------- version is SemVer ----------

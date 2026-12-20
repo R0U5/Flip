@@ -6,9 +6,9 @@ Windows 1-click installer + launcher for **Flip** v1.0.0.
 
 1. **Stack:** Python CLI, stdlib-only → PyInstaller **onedir** (`dist\app\FlipApp.exe`), console subsystem so chat-loop output is visible.
 2. **Launcher:** Go native exe `Flip.exe` (single-instance mutex `Local\Flip_Launcher_Mutex`, logs to `%LOCALAPPDATA%\Flip\logs\launcher.log`, error dialog, `--selftest`, arg passthrough to the app).
-3. **Installer:** Inno Setup 6.x, per-user `{localappdata}\Programs\Flip`, `PrivilegesRequired=lowest` (no UAC), `PrivilegesRequiredOverridesAllowed=dialog`, Start Menu entry + unchecked Desktop task, real uninstaller, `SetupLogging=yes`, silent `/VERYSILENT`.
-4. **Writable data:** config → `%APPDATA%\Flip\config.json`, token cache → `%LOCALAPPDATA%\Flip\token_cache.json`, logs → `%LOCALAPPDATA%\Flip\logs\`. Install dir is read-only; first run migrates any `config.json` found in the install dir (or copies `config.example.json`). Uninstall never touches `%APPDATA%` / `%LOCALAPPDATA%`.
-5. **CI:** `.github/workflows/release.yml` on `v*` tags → build, `validate.ps1`, publish `Flip-Setup-<ver>.exe` + `SHA256SUMS.txt`. Actions pinned to commit SHAs; `permissions: contents: write` only.
+3. **Installer:** Inno Setup 6.x, per-user `{localappdata}\Programs\Flip`, `PrivilegesRequired=lowest` (no UAC, no per-machine override), `UsePreviousAppDir=yes` for in-place upgrades, Start Menu entry + unchecked Desktop task, real uninstaller, `SetupLogging=yes`, silent `/VERYSILENT`.
+4. **Writable data:** config → `%APPDATA%\Flip\config.json`, token cache → `%LOCALAPPDATA%\Flip\token_cache.json`, app harvest log → `%APPDATA%\Flip\harvest_log.csv`, launcher log → `%LOCALAPPDATA%\Flip\logs\launcher.log`. Install dir is read-only; first run migrates any `config.json` found in the install dir (or copies `config.example.json`). Uninstall never touches `%APPDATA%` / `%LOCALAPPDATA%`.
+5. **CI:** `.github/workflows/release.yml` on `v*` tags → `build.ps1` (which runs the built launcher `--selftest` and static `validate.ps1`), then publish `Flip-Setup-<ver>.exe` + `SHA256SUMS.txt`. Actions pinned to commit SHAs; `permissions: contents: write` only.
 
 ## What Billy must supply
 

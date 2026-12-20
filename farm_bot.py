@@ -505,10 +505,14 @@ class TokenManager:
             return False
         # Twitch rotates refresh tokens - always keep the newest pair.
         self.refresh_token = info.get("refresh_token", self.refresh_token)
-        self.save_tokens(access)
+        saved = self.save_tokens(access)
         self._use(access)
         mins = int(info.get("expires_in", 0)) // 60
-        log(f"Token refreshed (valid ~{mins} min), saved to token_cache.json.", 'o')
+        if saved:
+            log(f"Token refreshed (valid ~{mins} min), saved to token_cache.json.", 'o')
+        else:
+            log(f"Token refreshed (valid ~{mins} min) but NOT cached; fix the "
+                "token cache path and re-run to persist it.", 'w')
         return True
 
     def save_tokens(self, access):
@@ -517,11 +521,20 @@ class TokenManager:
             "refresh_token": self.refresh_token,
             "saved_at": datetime.now().isoformat(sep=" ", timespec="seconds"),
         }
+        parent = os.path.dirname(TOKEN_CACHE_FILE)
+        if parent:
+            try:
+                os.makedirs(parent, exist_ok=True)
+            except OSError as e:
+                log(f"Couldn't create token cache directory {parent}: {e}", 'e')
+                return False
         try:
             with open(TOKEN_CACHE_FILE, "w", encoding="utf-8") as f:
                 json.dump(self.cache, f, indent=2)
         except OSError as e:
-            log(f"Couldn't write token_cache.json: {e}", 'w')
+            log(f"Couldn't write token_cache.json: {e}", 'e')
+            return False
+        return True
 
 
 def interactive_login(cfg):
@@ -597,7 +610,9 @@ def interactive_login(cfg):
                  f"{e.read(300).decode('utf-8', errors='replace')}")
     tm = TokenManager(cfg)
     tm.refresh_token = info["refresh_token"]
-    tm.save_tokens(info["access_token"])
+    if not tm.save_tokens(info["access_token"]):
+        sys.exit(f"Couldn't write {TOKEN_CACHE_FILE}; check the path/permissions "
+                 "and try again.")
     who = tm.validate(info["access_token"])
     login = who.get("login", "?") if isinstance(who, dict) else "?"
     log(f"Logged in as '{login}'. Tokens saved to token_cache.json.", 'o')

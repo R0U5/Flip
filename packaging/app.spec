@@ -12,6 +12,9 @@ ICON = os.path.join(PACKAGING_DIR, "assets", "Flip.ico")
 datas = [
     (os.path.join(REPO_ROOT, "config.example.json"), "."),
 ]
+_helper = os.path.join(REPO_ROOT, "get_citrus_auth.py")
+if os.path.exists(_helper):
+    datas.append((_helper, "."))
 
 hiddenimports = []
 
