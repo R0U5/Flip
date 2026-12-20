@@ -52,8 +52,22 @@ IRC_HOST = "irc.chat.twitch.tv"
 IRC_PORT = 6697
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_FILE = os.path.join(SCRIPT_DIR, "config.json")
-TOKEN_CACHE_FILE = os.path.join(SCRIPT_DIR, "token_cache.json")
+
+# Writable state: config.json lives in %APPDATA%\Flip, token_cache.json in
+# %LOCALAPPDATA%\Flip. Falls back to the script directory when APPDATA is
+# unset (source checkout / non-Windows). FLIP_CONFIG_DIR / FLIP_LOCAL_DIR
+# override the locations; the launcher sets them when needed.
+CONFIG_DIR = os.environ.get("FLIP_CONFIG_DIR") or (
+    os.path.join(os.environ["APPDATA"], "Flip") if os.environ.get("APPDATA") else SCRIPT_DIR)
+LOCAL_DIR = os.environ.get("FLIP_LOCAL_DIR") or (
+    os.path.join(os.environ["LOCALAPPDATA"], "Flip") if os.environ.get("LOCALAPPDATA") else SCRIPT_DIR)
+for _d in (CONFIG_DIR, LOCAL_DIR):
+    try:
+        os.makedirs(_d, exist_ok=True)
+    except OSError:
+        pass
+CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
+TOKEN_CACHE_FILE = os.path.join(LOCAL_DIR, "token_cache.json")
 TWITCH_ID_BASE = "https://id.twitch.tv/oauth2"
 CHAT_SCOPES = "chat:read chat:edit"
 
@@ -363,7 +377,7 @@ def load_config(require_token=True):
     if cfg["token"] and not cfg["token"].startswith("oauth:"):
         cfg["token"] = "oauth:" + cfg["token"]
     if not os.path.isabs(cfg["log_file"]):
-        cfg["log_file"] = os.path.join(SCRIPT_DIR, cfg["log_file"])
+        cfg["log_file"] = os.path.join(CONFIG_DIR, cfg["log_file"])
     cfg["ignore_phrases"] = [str(p).lower() for p in cfg["ignore_phrases"]]
     return cfg
 
@@ -1464,12 +1478,21 @@ USAGE = """usage: python3 farm_bot.py [--login] [--citrus-test] [--verbose]
   --citrus-test  dump the citrus.fyi API responses with your configured
                  auth and show what the power-up checker concludes
   --verbose      show debug detail (same as "verbose": true in config.json)
+  --config PATH  read config.json from PATH (default: %APPDATA%\\Flip\\config.json)
+  --token-cache PATH  read/write token_cache.json at PATH (default: %LOCALAPPDATA%\\Flip)
 """
 
 
 def main():
-    global _VERBOSE
+    global _VERBOSE, CONFIG_FILE, TOKEN_CACHE_FILE
     args = sys.argv[1:]
+    for _flag, _name in (("--config", "CONFIG_FILE"), ("--token-cache", "TOKEN_CACHE_FILE")):
+        if _flag in args:
+            _i = args.index(_flag)
+            if _i + 1 >= len(args):
+                sys.exit(f"{_flag} requires a path")
+            globals()[_name] = os.path.abspath(args[_i + 1])
+            del args[_i:_i + 2]
     if "--help" in args or "-h" in args:
         print(USAGE)
         return
