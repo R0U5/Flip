@@ -1,0 +1,4 @@
+dist/
+build/
+Output/
+installer.generated.iss
