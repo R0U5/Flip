@@ -93,7 +93,24 @@ func main() {
 	if e := os.MkdirAll(localDir(), 0o755); e != nil {
 		fatal("Could not create " + localDir() + ": " + e.Error())
 	}
-	migrate(installDir, cfgDir)
+	created := migrate(installDir, cfgDir)
+	if created {
+		logf("migrated config to %s", filepath.Join(cfgDir, "config.json"))
+	}
+
+	// First run (or placeholder config): guide the user instead of launching
+	// the bot into an auth failure. Only when no arguments were passed.
+	cfgPath := filepath.Join(cfgDir, "config.json")
+	if len(pass) == 0 && needsSetup(cfgPath) {
+		infoBox("First run: Flip needs your Twitch settings.\n\n" +
+			"A config file is ready at:\n" + cfgPath + "\n\n" +
+			"Edit it (username, channel, token or client_id/client_secret), save, " +
+			"then start Flip again.\n\nNotepad will open the file now.")
+		if e := exec.Command("notepad.exe", cfgPath).Start(); e != nil {
+			logf("could not start notepad: %v", e)
+		}
+		return
+	}
 	logf("launching %s", appExe)
 
 	cmd := exec.Command(appExe, pass...)
@@ -199,16 +216,18 @@ func localDir() string {
 
 // migrate copies install-dir config artifacts into the writable %APPDATA% dir
 // on first run, without ever overwriting an existing user config.
-func migrate(installDir, cfgDir string) {
+// It reports whether a new config.json was created.
+func migrate(installDir, cfgDir string) bool {
+	created := false
 	dst := filepath.Join(cfgDir, "config.json")
 	if _, err := os.Stat(dst); err != nil {
 		src := filepath.Join(installDir, "config.json")
 		if b, e := os.ReadFile(src); e == nil {
 			_ = os.WriteFile(dst, b, 0o644)
-			return
-		}
-		if b, e := os.ReadFile(filepath.Join(installDir, exampleRel)); e == nil {
+			created = true
+		} else if b, e := os.ReadFile(filepath.Join(installDir, exampleRel)); e == nil {
 			_ = os.WriteFile(dst, b, 0o644)
+			created = true
 		}
 	}
 	// token_cache.json: copy over once if the local copy does not exist.
@@ -218,6 +237,29 @@ func migrate(installDir, cfgDir string) {
 			_ = os.WriteFile(ltc, b, 0o644)
 		}
 	}
+	return created
+}
+
+// needsSetup is true while config.json still holds the example placeholders
+// (or cannot be read), i.e. the user has not configured Twitch credentials yet.
+func needsSetup(path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return true
+	}
+	s := string(b)
+	for _, p := range []string{
+		"your_twitch_username",
+		"paste_your_chat_token_here",
+		"your_twitch_app_client_id",
+		"your_twitch_app_client_secret",
+		"\"twitch_channel\"",
+	} {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func readVersion(path string) (string, error) {
@@ -254,6 +296,12 @@ func messageBox(text string) {
 	title, _ := syscall.UTF16PtrFromString(appName + " - Error")
 	t, _ := syscall.UTF16PtrFromString(text)
 	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(title)), 0x10|0x40000)
+}
+
+func infoBox(text string) {
+	title, _ := syscall.UTF16PtrFromString(appName)
+	t, _ := syscall.UTF16PtrFromString(text)
+	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(title)), 0x40|0x40000)
 }
 
 func fatal(msg string) {

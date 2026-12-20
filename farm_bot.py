@@ -1492,6 +1492,9 @@ def main():
             if _i + 1 >= len(args):
                 sys.exit(f"{_flag} requires a path")
             globals()[_name] = os.path.abspath(args[_i + 1])
+            if _name == "CONFIG_FILE":
+                # Logs follow the config location (relative log_file + migration).
+                globals()["CONFIG_DIR"] = os.path.dirname(globals()[_name])
             del args[_i:_i + 2]
     if "--help" in args or "-h" in args:
         print(USAGE)
