@@ -1,0 +1,27 @@
+{
+  "name": "Flip",
+  "slug": "flip",
+  "app_id": "DC9DE5B4-D6F4-48C0-8246-BC9FF2853667",
+  "version": "1.0.0",
+  "repo": "https://github.com/R0U5/Flip",
+  "stack": "python-cli",
+  "entry": "farm_bot.py",
+  "launcher_exe": "Flip.exe",
+  "app_exe": "app\\FlipApp.exe",
+  "console": true,
+  "icon": "packaging/assets/Flip.ico",
+  "icon_source": null,
+  "accent": "#F59A23",
+  "gpu": false,
+  "network_at_install": false,
+  "publisher": "William Furtado",
+  "publisher_url": "https://github.com/R0U5",
+  "support_url": "https://github.com/R0U5/Flip/issues",
+  "update_url": "https://github.com/R0U5/Flip/releases/latest",
+  "runtime_paths": {
+    "config": "%APPDATA%\\Flip\\config.json",
+    "token_cache": "%LOCALAPPDATA%\\Flip\\token_cache.json",
+    "logs": "%LOCALAPPDATA%\\Flip\\logs"
+  },
+  "sign_cert": null
+}

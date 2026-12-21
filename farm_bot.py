@@ -52,8 +52,22 @@ IRC_HOST = "irc.chat.twitch.tv"
 IRC_PORT = 6697
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_FILE = os.path.join(SCRIPT_DIR, "config.json")
-TOKEN_CACHE_FILE = os.path.join(SCRIPT_DIR, "token_cache.json")
+
+# Writable state: config.json lives in %APPDATA%\Flip, token_cache.json in
+# %LOCALAPPDATA%\Flip. Falls back to the script directory when APPDATA is
+# unset (source checkout / non-Windows). FLIP_CONFIG_DIR / FLIP_LOCAL_DIR
+# override the locations; the launcher sets them when needed.
+CONFIG_DIR = os.environ.get("FLIP_CONFIG_DIR") or (
+    os.path.join(os.environ["APPDATA"], "Flip") if os.environ.get("APPDATA") else SCRIPT_DIR)
+LOCAL_DIR = os.environ.get("FLIP_LOCAL_DIR") or (
+    os.path.join(os.environ["LOCALAPPDATA"], "Flip") if os.environ.get("LOCALAPPDATA") else SCRIPT_DIR)
+for _d in (CONFIG_DIR, LOCAL_DIR):
+    try:
+        os.makedirs(_d, exist_ok=True)
+    except OSError:
+        pass
+CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
+TOKEN_CACHE_FILE = os.path.join(LOCAL_DIR, "token_cache.json")
 TWITCH_ID_BASE = "https://id.twitch.tv/oauth2"
 CHAT_SCOPES = "chat:read chat:edit"
 
@@ -363,7 +377,7 @@ def load_config(require_token=True):
     if cfg["token"] and not cfg["token"].startswith("oauth:"):
         cfg["token"] = "oauth:" + cfg["token"]
     if not os.path.isabs(cfg["log_file"]):
-        cfg["log_file"] = os.path.join(SCRIPT_DIR, cfg["log_file"])
+        cfg["log_file"] = os.path.join(CONFIG_DIR, cfg["log_file"])
     cfg["ignore_phrases"] = [str(p).lower() for p in cfg["ignore_phrases"]]
     return cfg
 
@@ -491,10 +505,14 @@ class TokenManager:
             return False
         # Twitch rotates refresh tokens - always keep the newest pair.
         self.refresh_token = info.get("refresh_token", self.refresh_token)
-        self.save_tokens(access)
+        saved = self.save_tokens(access)
         self._use(access)
         mins = int(info.get("expires_in", 0)) // 60
-        log(f"Token refreshed (valid ~{mins} min), saved to token_cache.json.", 'o')
+        if saved:
+            log(f"Token refreshed (valid ~{mins} min), saved to token_cache.json.", 'o')
+        else:
+            log(f"Token refreshed (valid ~{mins} min) but NOT cached; fix the "
+                "token cache path and re-run to persist it.", 'w')
         return True
 
     def save_tokens(self, access):
@@ -503,11 +521,20 @@ class TokenManager:
             "refresh_token": self.refresh_token,
             "saved_at": datetime.now().isoformat(sep=" ", timespec="seconds"),
         }
+        parent = os.path.dirname(TOKEN_CACHE_FILE)
+        if parent:
+            try:
+                os.makedirs(parent, exist_ok=True)
+            except OSError as e:
+                log(f"Couldn't create token cache directory {parent}: {e}", 'e')
+                return False
         try:
             with open(TOKEN_CACHE_FILE, "w", encoding="utf-8") as f:
                 json.dump(self.cache, f, indent=2)
         except OSError as e:
-            log(f"Couldn't write token_cache.json: {e}", 'w')
+            log(f"Couldn't write token_cache.json: {e}", 'e')
+            return False
+        return True
 
 
 def interactive_login(cfg):
@@ -583,7 +610,9 @@ def interactive_login(cfg):
                  f"{e.read(300).decode('utf-8', errors='replace')}")
     tm = TokenManager(cfg)
     tm.refresh_token = info["refresh_token"]
-    tm.save_tokens(info["access_token"])
+    if not tm.save_tokens(info["access_token"]):
+        sys.exit(f"Couldn't write {TOKEN_CACHE_FILE}; check the path/permissions "
+                 "and try again.")
     who = tm.validate(info["access_token"])
     login = who.get("login", "?") if isinstance(who, dict) else "?"
     log(f"Logged in as '{login}'. Tokens saved to token_cache.json.", 'o')
@@ -1464,12 +1493,24 @@ USAGE = """usage: python3 farm_bot.py [--login] [--citrus-test] [--verbose]
   --citrus-test  dump the citrus.fyi API responses with your configured
                  auth and show what the power-up checker concludes
   --verbose      show debug detail (same as "verbose": true in config.json)
+  --config PATH  read config.json from PATH (default: %APPDATA%\\Flip\\config.json)
+  --token-cache PATH  read/write token_cache.json at PATH (default: %LOCALAPPDATA%\\Flip)
 """
 
 
 def main():
-    global _VERBOSE
+    global _VERBOSE, CONFIG_FILE, TOKEN_CACHE_FILE
     args = sys.argv[1:]
+    for _flag, _name in (("--config", "CONFIG_FILE"), ("--token-cache", "TOKEN_CACHE_FILE")):
+        if _flag in args:
+            _i = args.index(_flag)
+            if _i + 1 >= len(args):
+                sys.exit(f"{_flag} requires a path")
+            globals()[_name] = os.path.abspath(args[_i + 1])
+            if _name == "CONFIG_FILE":
+                # Logs follow the config location (relative log_file + migration).
+                globals()["CONFIG_DIR"] = os.path.dirname(globals()[_name])
+            del args[_i:_i + 2]
     if "--help" in args or "-h" in args:
         print(USAGE)
         return
